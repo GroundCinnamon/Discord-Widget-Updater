@@ -1,4 +1,4 @@
-import { SteamData } from "./types.js";
+import { AchievementSetProgress, SteamData } from "./types.js";
 
 function getRelativeTimeString(data: SteamData): string {
   if (data.recentGame.isCurrentlyPlaying) {
@@ -40,7 +40,7 @@ function formatNumber(num: number): string {
   });
 }
 
-const ACHIEVEMENT_SET_DESCRIPTION_LIMIT = 47;
+const PROGRESS_DESCRIPTION_LIMIT = 46;
 
 function truncateSetName(name: string, maxLength: number): string {
   if (name.length <= maxLength) return name;
@@ -48,43 +48,50 @@ function truncateSetName(name: string, maxLength: number): string {
   return `${name.slice(0, maxLength - 1)}…`;
 }
 
+function isBaseAchievementSet(set: AchievementSetProgress): boolean {
+  return set.id === "0"
+    || set.id.toLowerCase() === "base"
+    || /^base game$/i.test(set.name.trim());
+}
+
 function formatAchievementSetProgress(data: SteamData): string {
   const overall = data.recentGame.totalAchievements === 0
     ? 100
     : (data.recentGame.unlockedAchievements / data.recentGame.totalAchievements * 100);
 
-  const sets = data.recentGame.achievementSets.filter((set) => set.unlocked > 0);
+  const sets = data.recentGame.achievementSets.filter((set) => isBaseAchievementSet(set) || set.unlocked > 0);
   if (sets.length === 0) return `${overall.toFixed(0)}% · No unlocked set achievements`;
 
-  const formattedSets: string[] = [];
-
-  for (const set of sets) {
+  const formattedSets = sets.map((set) => {
     let name = set.name;
     if (/^base game$/i.test(name)) name = "Base";
     if (name.includes(":")) name = name.split(":", 2)[1].trim();
-    name = truncateSetName(name, 12);
-
-    const formatted = `${name} ${set.unlocked}/${set.total}`;
-    const nextText = formattedSets.length === 0
-      ? formatted
-      : `${formattedSets.join(" · ")} · ${formatted}`;
-
-    if (nextText.length <= ACHIEVEMENT_SET_DESCRIPTION_LIMIT) {
-      formattedSets.push(formatted);
-    } else {
-      const remaining = sets.length - formattedSets.length - 1;
-      if (remaining > 0) {
-        formattedSets.push(`+${remaining + 1} sets`);
-      }
-      break;
-    }
-  }
+    return { name, progress: `${set.unlocked}/${set.total}` };
+  });
 
   const activeAchievementSets = data.recentGame.achievementSets.filter((set) => set.unlocked > 0);
   const activeUnlockedAchievements = activeAchievementSets.reduce((sum, set) => sum + set.unlocked, 0);
   const activeTotalAchievements = activeAchievementSets.reduce((sum, set) => sum + set.total, 0);
+  const progressPercent = activeTotalAchievements > 0
+    ? Math.round(activeUnlockedAchievements / activeTotalAchievements * 100)
+    : Math.round(overall);
+  const progressPrefix = `${progressPercent}% | `;
+  const formatSets = () => formattedSets.map(({ name, progress }) => `${name} ${progress}`).join(" · ");
+  const description = () => `${progressPrefix}${formatSets()}`;
 
-  return Math.round(activeUnlockedAchievements / activeTotalAchievements * 100) + '% | ' + formattedSets.join(" · ").slice(0, ACHIEVEMENT_SET_DESCRIPTION_LIMIT);
+  if (description().length <= PROGRESS_DESCRIPTION_LIMIT) return description();
+
+  let charactersToRemove = description().length - PROGRESS_DESCRIPTION_LIMIT;
+  for (const set of [...formattedSets].sort((a, b) => b.name.length - a.name.length)) {
+    const reduction = Math.min(Math.max(0, set.name.length - 1), charactersToRemove);
+    if (reduction > 0) {
+      set.name = truncateSetName(set.name, set.name.length - reduction);
+      charactersToRemove -= reduction;
+    }
+    if (charactersToRemove === 0) break;
+  }
+
+  return description().slice(0, PROGRESS_DESCRIPTION_LIMIT);
 }
 
 export const builders = {
