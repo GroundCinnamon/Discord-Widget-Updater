@@ -44,7 +44,8 @@ const PROGRESS_DESCRIPTION_LIMIT = 46;
 
 function truncateSetName(name: string, maxLength: number): string {
   if (name.length <= maxLength) return name;
-  if (maxLength <= 1) return "…";
+  if (maxLength <= 0) return "";
+  if (maxLength === 1) return "…";
   return `${name.slice(0, maxLength - 1)}…`;
 }
 
@@ -66,7 +67,7 @@ function formatAchievementSetProgress(data: SteamData): string {
     let name = set.name;
     if (/^base game$/i.test(name)) name = "Base";
     if (name.includes(":")) name = name.split(":", 2)[1].trim();
-    return { name, progress: `${set.unlocked}/${set.total}` };
+    return { name, progress: `${set.unlocked}/${set.total}`, isBase: isBaseAchievementSet(set) };
   });
 
   const activeAchievementSets = data.recentGame.achievementSets.filter((set) => set.unlocked > 0);
@@ -81,17 +82,29 @@ function formatAchievementSetProgress(data: SteamData): string {
 
   if (description().length <= PROGRESS_DESCRIPTION_LIMIT) return description();
 
-  let charactersToRemove = description().length - PROGRESS_DESCRIPTION_LIMIT;
-  for (const set of [...formattedSets].sort((a, b) => b.name.length - a.name.length)) {
-    const reduction = Math.min(Math.max(0, set.name.length - 1), charactersToRemove);
-    if (reduction > 0) {
-      set.name = truncateSetName(set.name, set.name.length - reduction);
-      charactersToRemove -= reduction;
-    }
-    if (charactersToRemove === 0) break;
+  const fixedLength = progressPrefix.length
+    + formattedSets.reduce((length, set) => length + set.progress.length + 1, 0)
+    + Math.max(0, formattedSets.length - 1) * 3;
+  const baseNameLength = formattedSets
+    .filter((set) => set.isBase)
+    .reduce((length, set) => length + set.name.length, 0);
+  const nonBaseSetCount = formattedSets.filter((set) => !set.isBase).length;
+  const availableNameCharacters = Math.max(0, PROGRESS_DESCRIPTION_LIMIT - fixedLength - baseNameLength);
+  const nameLengthLimit = nonBaseSetCount > 0
+    ? Math.floor(availableNameCharacters / nonBaseSetCount)
+    : 0;
+  const extraNameCharacters = nonBaseSetCount > 0
+    ? availableNameCharacters % nonBaseSetCount
+    : 0;
+  let nonBaseIndex = 0;
+  for (const set of formattedSets) {
+    if (set.isBase) continue;
+    const setNameLimit = nameLengthLimit + (nonBaseIndex < extraNameCharacters ? 1 : 0);
+    set.name = truncateSetName(set.name, setNameLimit);
+    nonBaseIndex++;
   }
 
-  return description().slice(0, PROGRESS_DESCRIPTION_LIMIT);
+  return description();
 }
 
 export const builders = {
